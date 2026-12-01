@@ -136,13 +136,16 @@ test('vitest runner: a direct run of the fixture specs passes', { timeout: 60_00
   }
 });
 
-test('vitest + stryker: links to directories stay out of the sandbox; a tracked one is reported', { timeout: 180_000 }, async () => {
+test('vitest + stryker: a linked node_modules still resolves in the sandbox; links to directories stay out of it, a tracked one is reported', { timeout: 180_000 }, async () => {
   const repo = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'weakspot-links-')));
   const out = mkdtempSync(path.join(os.tmpdir(), 'weakspot-links-out-'));
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: repo, stdio: 'ignore' });
   try {
     cpSync(path.join(fixtures, 'vitest-basic'), repo, { recursive: true, filter: (src) => !src.endsWith('node_modules') });
     symlinkSync(path.resolve(fixtures, '..', 'node_modules'), path.join(repo, 'node_modules'));
+    // A setup file importing a dependency, which only resolves from the sandbox through the linked node_modules.
+    writeFileSync(path.join(repo, 'setup.ts'), "import 'typescript';\n");
+    writeFileSync(path.join(repo, 'vitest.config.ts'), "import { defineConfig } from 'vitest/config';\n\nexport default defineConfig({\n  test: { include: ['src/**/*.test.ts'], environment: 'node', setupFiles: ['./setup.ts'] },\n});\n");
     mkdirSync(path.join(repo, '.tools/skills'), { recursive: true });
     writeFileSync(path.join(repo, '.tools/settings.json'), '{}\n');
     symlinkSync('../../src', path.join(repo, '.tools/skills/src'));

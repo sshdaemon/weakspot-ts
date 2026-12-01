@@ -12,7 +12,7 @@ import type { EngineRunOptions, EngineRunResult, Mutant, MutantStatus, PackagePl
 import { TestsFailBeforeMutationError } from '../../mutation/errors.ts';
 import type { MutationEngine } from '../../ports/mutation-engine.ts';
 import type { TestRunner } from '../../ports/test-runner.ts';
-import { directoryLinks, linkPatterns } from './directory-links.ts';
+import { directoryLinks, linkNodeModulesAbove, linkPatterns } from './directory-links.ts';
 
 interface StrykerMutant {
   id: string;
@@ -74,6 +74,7 @@ export class StrykerEngine implements MutationEngine {
       path.join(dir, 'runner.shim.mts'),
     );
     const links = directoryLinks(plan.pkg.dir);
+    linkNodeModulesAbove(plan.pkg.dir, dir);
     const warnings = links.other.map((rel) => `${repoRelative(opts.repoRoot, path.join(plan.pkg.dir, rel))}: link to a directory, left out of the mutation sandbox`);
     for (const w of warnings) opts.log(`[${plan.pkg.name}] ${w}`);
     const reportPath = path.join(dir, 'stryker-report.json');

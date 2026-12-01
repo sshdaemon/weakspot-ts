@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'vitest';
-import { directoryLinks, linkPatterns } from '../src/adapters/stryker/directory-links.ts';
+import { directoryLinks, linkNodeModulesAbove, linkPatterns } from '../src/adapters/stryker/directory-links.ts';
 
 function repoWith(files: Record<string, string>, links: Record<string, string>): string {
   const repo = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'weakspot-links-')));
@@ -90,5 +90,33 @@ test('directoryLinks is empty outside a git repo', () => {
     assert.deepEqual(directoryLinks(dir), { ignored: [], other: [] });
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('linkNodeModulesAbove fills a folder with links to a linked install, leaving its caches out, and only for a linked one', () => {
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'weakspot-nm-')));
+  try {
+    const install = path.join(root, 'main', 'node_modules');
+    for (const d of ['pkg', '@scope/inner', '.bin', '.pnpm', '.vite']) mkdirSync(path.join(install, d), { recursive: true });
+    const worktree = path.join(root, 'worktree');
+    mkdirSync(worktree);
+    symlinkSync('../main/node_modules', path.join(worktree, 'node_modules'));
+    const engine = path.join(root, 'engine');
+    mkdirSync(path.join(engine, 'node_modules', 'stale'), { recursive: true });
+
+    linkNodeModulesAbove(worktree, engine);
+    const dest = path.join(engine, 'node_modules');
+    assert.ok(lstatSync(dest).isDirectory() && !lstatSync(dest).isSymbolicLink());
+    assert.deepEqual(readdirSync(dest).toSorted(), ['.bin', '.pnpm', '@scope', 'pkg']);
+    assert.equal(readlinkSync(path.join(dest, 'pkg')), path.join(install, 'pkg'));
+    assert.ok(existsSync(path.join(dest, '@scope', 'inner')));
+
+    const plain = path.join(root, 'plain');
+    mkdirSync(path.join(plain, 'node_modules'), { recursive: true });
+    linkNodeModulesAbove(plain, engine);
+    assert.throws(() => lstatSync(dest));
+    assert.ok(existsSync(path.join(install, 'pkg')), 'the install itself is left alone');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

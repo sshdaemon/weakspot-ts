@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readdirSync, statSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { escapeGlob } from '../../change/glob.ts';
 
@@ -30,6 +30,27 @@ export function directoryLinks(dir: string): DirectoryLinks {
 /** Anchored Stryker ignore patterns for the links. */
 export function linkPatterns(links: DirectoryLinks): string[] {
   return [...links.ignored, ...links.other].map((rel) => `/${escapeGlob(rel)}`);
+}
+
+/**
+ * Stryker links only a `node_modules` that is a real folder into its sandbox, so a linked one (a
+ * worktree sharing the main checkout's install) leaves the specs without dependencies. A folder in
+ * `engineDir`, which holds the sandboxes, lets resolution find them by walking up. It is a real folder
+ * of links, one per entry, so the caches Vite writes into the nearest `node_modules` stay out of the
+ * shared install.
+ */
+export function linkNodeModulesAbove(pkgDir: string, engineDir: string): void {
+  const dest = path.join(engineDir, 'node_modules');
+  rmSync(dest, { recursive: true, force: true });
+  const from = path.join(pkgDir, 'node_modules');
+  if (!isDirectoryLink(from)) return;
+  const install = realpathSync(from);
+  mkdirSync(dest);
+  for (const name of readdirSync(install)) {
+    // Dot entries are caches and metadata, except the binaries and pnpm's package store.
+    if (name.startsWith('.') && name !== '.bin' && name !== '.pnpm') continue;
+    symlinkSync(path.join(install, name), path.join(dest, name));
+  }
 }
 
 function gitList(dir: string, args: string[]): string[] {
